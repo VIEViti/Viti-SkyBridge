@@ -14,6 +14,7 @@ namespace SkyBridge
         [STAThread] static void Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--speech-worker") { Voice.Worker(); return; }
+            if (args.Length == 1 && args[0] == "--speak-worker") { Speaker.Worker(); return; }
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -123,10 +124,19 @@ namespace SkyBridge
             if (Enabled) { base.OnPaint(e); return; }
             e.Graphics.Clear(Parent.BackColor);
             int side = (int)(e.Graphics.DpiX * 0.13);
-            using (var p = new Pen(Color.FromArgb(115, 137, 156)))
-                e.Graphics.DrawRectangle(p, 1, (Height - side) / 2, side, side);
+            int top = (Height - side) / 2;
+            if (Checked)
+            {
+                using (var active = new SolidBrush(Dashboard.Mint))
+                    e.Graphics.FillRectangle(active, 1, top, side, side);
+                using (var p = new Pen(Color.FromArgb(13, 26, 40), 2))
+                    e.Graphics.DrawLines(p, new[] { new Point(3, top + side / 2), new Point(side / 2, top + side - 3),
+                        new Point(side - 1, top + 2) });
+            }
+            else using (var p = new Pen(Color.FromArgb(115, 137, 156)))
+                e.Graphics.DrawRectangle(p, 1, top, side, side);
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(side + 6, 0, Width - side - 6, Height),
-                Color.FromArgb(139, 158, 177), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                Checked ? Dashboard.Mint : Color.FromArgb(139, 158, 177), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }
 
@@ -194,7 +204,7 @@ namespace SkyBridge
             read = ButtonOn(left, "Text lesen", () => Read(true));
             auto = Option(left, "Auto-OCR");
             auto.CheckedChanged += delegate { if (auto.Checked) Read(false); };
-            mic = ButtonOn(left, "Mikrofon aus", ToggleMic);
+            mic = ButtonOn(left, "Gespräch", VoiceMenu, Mint);
             ocrTitle = LabelOn(left, "ERKANNTER TEXT   /   LOKAL", 9, true, Muted);
             ocr = Box(left, true, "Lokale Texterkennung");
 
@@ -203,6 +213,13 @@ namespace SkyBridge
             query.MaxLength = 4000;
             attach = Option(right, "Dieses Bild mitsenden");
             attach.CheckedChanged += delegate {
+                if (talk != null)
+                {
+                    talk.SharedTitle = attach.Checked ? SpeechPlan.TitleOf(target) : null;
+                    if (!changingTarget) Message(attach.Checked ? "Gespräch mit Bild. Pro Frage wird ein Fensterbild geteilt." : "Gespräch ohne Bild. Nur Text geht an Codex.");
+                    Sync();
+                    return;
+                }
                 if (attach.Checked)
                 {
                     armed = false;
@@ -213,7 +230,7 @@ namespace SkyBridge
             };
             ask = ButtonOn(right, "Frage senden", Ask, Mint);
             result = Box(right, true, "Antwort von Codex");
-            result.Text = "Was möchtest du wissen? Nur „Frage senden“ überträgt deine Frage an Codex. Ein Bild ist optional.";
+            result.Text = "Wähle „Gespräch“, um frei zu sprechen. Oder gib oben eine Frage ein und sende sie an Codex. Bilder sind optional.";
             use = ButtonOn(right, "Vorschlag übernehmen", Suggest);
             actionsTitle = LabelOn(bottom, "03    FENSTER STEUERN", 9, true, Mint);
             guide = ButtonOn(bottom, "Befehle", Help);
@@ -227,7 +244,7 @@ namespace SkyBridge
             arm = ButtonOn(bottom, "Freigeben", Arm);
             run = ButtonOn(bottom, "Ausführen", () => Execute(script.Text, false), Mint);
             state = LabelOn(this, "", 10, false, Muted);
-            caption = LabelOn(this, "VITI    /    1.0", 9, true, Muted);
+            caption = LabelOn(this, "VITI    /    1.1", 9, true, Muted);
             caption.TextAlign = ContentAlignment.MiddleRight;
             timer.Interval = 330;
             timer.Tick += delegate { CaptureNext(); };
@@ -374,6 +391,7 @@ namespace SkyBridge
             run.Enabled = armed && valid && !executing && !asking;
             script.Enabled = !stopped && !executing;
             preview.Cursor = valid ? Cursors.Cross : Cursors.Default;
+            SyncTalk();
         }
 
         void Stop(bool emergency)
@@ -381,6 +399,15 @@ namespace SkyBridge
             stopped |= emergency;
             timer.Stop();
             streaming = armed = false;
+            var oldTalk = talk;
+            talk = null;
+            if (oldTalk != null)
+            {
+                oldTalk.Dispose();
+                script.Clear();
+                query.Clear();
+                result.Clear();
+            }
             var old = session;
             session = new CancellationTokenSource();
             old.Cancel();
@@ -412,7 +439,7 @@ namespace SkyBridge
 
         void Reload(IntPtr select)
         {
-            Stop(false);
+            if (talk == null) Stop(false);
             refreshing = true;
             try
             {
@@ -429,6 +456,7 @@ namespace SkyBridge
 
         void Choose(Target next)
         {
+            if (talk != null) { AdoptTarget(next); return; }
             Stop(false);
             target = next;
             script.Clear();
@@ -436,7 +464,7 @@ namespace SkyBridge
             else { Message("Bitte ein Fenster wählen."); Sync(); }
         }
 
-        void OpenPractice()
+        void EnsurePractice()
         {
             if (practice == null || practice.IsDisposed)
             {
@@ -447,7 +475,13 @@ namespace SkyBridge
             }
             practice.WindowState = FormWindowState.Normal;
             Activate();
+        }
+
+        void OpenPractice()
+        {
+            EnsurePractice();
             Reload(practice.Handle);
+            if (talk != null) return;
             script.Text = "klick 90 170\r\nklick 85 105\r\ntext Hallo SkyBridge";
             Message("Zum Test „Freigeben“ und „Ausführen“ wählen. Die drei Schritte bleiben im Übungsfenster.");
         }
@@ -469,14 +503,14 @@ namespace SkyBridge
 
         async void CaptureNext()
         {
-            if (capturing || !streaming || ending || attach.Checked) return;
+            if (capturing || !streaming || ending || (talk == null && attach.Checked)) return;
             if (armed && Now - lastActivity > 60000 && !executing)
             {
                 armed = false;
                 Message("Freigabe nach 60 Sekunden Inaktivität beendet.");
                 Sync();
             }
-            if (WindowState == FormWindowState.Minimized && !armed && !auto.Checked && voice == null) return;
+            if (WindowState == FormWindowState.Minimized && !armed && !auto.Checked && voice == null && talk == null) return;
             var token = session.Token;
             var selected = target;
             capturing = true;
@@ -484,9 +518,28 @@ namespace SkyBridge
             {
                 long start = Now;
                 var next = await Task.Run(() => Frame.Capture(selected));
-                if (token.IsCancellationRequested || ending || attach.Checked) { next.Dispose(); return; }
+                if (token.IsCancellationRequested || ending || selected != target || (talk == null && attach.Checked)) { next.Dispose(); return; }
                 bool controlsChanged = frame == null || frame.Original != next.Original;
+                if (talk != null && attach.Checked && (!SpeechPlan.Suitable(selected) ||
+                    SpeechPlan.TitleOf(selected) != talk.SharedTitle))
+                {
+                    attach.Checked = false;
+                    Message("Die Bildfreigabe wurde für dieses Fenster beendet.");
+                }
                 bool changed = frame == null || frame.Signature != next.Signature;
+                if (talk != null && frame != null)
+                {
+                    var p = talk.Pending;
+                    bool resized = frame.Original != next.Original;
+                    if (resized) ++talk.Change;
+                    if (p != null && p.Reply.Script != null && (resized || p.Title != SpeechPlan.TitleOf(selected)))
+                    {
+                        CancelProposal(talk);
+                        talk.Status = "Hört zu";
+                        result.Text = "Das Fenster hat sich geändert. Die Freigabe wurde verworfen.";
+                        controlsChanged = true;
+                    }
+                }
                 if (frame != null)
                 {
                     if (frame.Original != next.Original)
@@ -510,7 +563,7 @@ namespace SkyBridge
             }
             catch (Exception ex)
             {
-                if (!token.IsCancellationRequested) { Stop(false); Message("Aufnahme gestoppt. " + ex.Message); }
+                if (!token.IsCancellationRequested && selected == target) { Stop(false); Message("Aufnahme gestoppt. " + ex.Message); }
             }
             finally { capturing = false; }
         }
@@ -520,6 +573,7 @@ namespace SkyBridge
             if (reading || frame == null || stopped) return;
             reading = true;
             lastRead = Now;
+            var sourceWindow = target;
             var token = session.Token;
             Sync();
             try
@@ -527,7 +581,7 @@ namespace SkyBridge
                 using (var snapshot = (Bitmap)frame.Image.Clone())
                 {
                     string value = await Reader.ReadAsync(snapshot, token);
-                    if (token.IsCancellationRequested) return;
+                    if (token.IsCancellationRequested || sourceWindow != target) return;
                     string shown = value.Length == 0 ? "Kein Text erkannt." : value;
                     if (ocr.Text != shown) ocr.Text = shown;
                     if (explicitRequest) Message("Windows-OCR lokal abgeschlossen.");
@@ -540,7 +594,7 @@ namespace SkyBridge
         void Mark(object sender, MouseEventArgs e)
         {
             var box = preview.ImageBox;
-            if (stopped || executing || frame == null || target.Monitor != null || !box.Contains(e.Location)) return;
+            if (talk != null || stopped || executing || frame == null || target.Monitor != null || !box.Contains(e.Location)) return;
             var point = Frame.Map(new Point(e.X - box.X, e.Y - box.Y), box.Size, frame.Image.Size);
             var pixel = Frame.Map(point, frame.Image.Size, frame.Original);
             script.Text = (e.Button == MouseButtons.Right ? "rechtsklick " : "klick ") + pixel.X + " " + pixel.Y;
@@ -652,6 +706,12 @@ namespace SkyBridge
 
         async void Ask()
         {
+            if (talk != null)
+            {
+                if (talk.Pending != null) { CancelProposal(talk); result.Text = "Verworfen."; FinishTurn(talk); }
+                else Receive(talk, query.Text);
+                return;
+            }
             if (asking) { Stop(false); return; }
             if (String.IsNullOrWhiteSpace(query.Text)) { Message("Bitte eine Frage eingeben."); return; }
             bool include = attach.Checked && frame != null;
@@ -690,6 +750,12 @@ namespace SkyBridge
 
         void Suggest()
         {
+            if (talk != null)
+            {
+                if (talk.Pending != null) Confirm(talk);
+                else { talk.Audio = !talk.Audio; Sync(); }
+                return;
+            }
             if (proposed == null || frame == null || frame.Original != proposedSize) return;
             armed = false;
             script.Text = proposed;
@@ -711,7 +777,7 @@ namespace SkyBridge
                 "maus 140 90     ·     hoch     ·     runter     ·     warte 500\n" +
                 "text Hallo Welt     ·     taste Tab     ·     taste Enter\n" +
                 "Auch Escape, Links, Rechts, Hoch, Runter, Pos1, Ende, Zurück, Leertaste, Bildauf und Bildab.\n\n" +
-                "Mikrofon einschalten und „Brücke“ voranstellen. Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, " +
+                "Für freie Sprache „Gespräch“ wählen. Für die optionalen lokalen Kurzbefehle „Brücke“ voranstellen. Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, " +
                 "Tabulator, Eingabe, Escape, Links und Rechts. „Stopp“ löst den Not-Aus aus. Für Sprachaktionen das Ziel nach der Freigabe aktivieren.\n\n" +
                 "Ctrl+Alt+F9 übernimmt. Ctrl+Alt+F10 sperrt. Bereits erfolgte Eingaben bleiben bestehen.",
                 "SkyBridge  /  Bedienung", MessageBoxButtons.OK, MessageBoxIcon.Information);

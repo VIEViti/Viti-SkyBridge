@@ -39,6 +39,12 @@ namespace SkyBridge
 
         public static Task<string> AskAsync(string question, Bitmap optionalFrame, CancellationToken token)
         {
+            return RequestAsync(question, optionalFrame, token, Protocol, null);
+        }
+
+        internal static Task<string> RequestAsync(string question, Bitmap optionalFrame, CancellationToken token,
+                                                  string protocol, string schema)
+        {
             return Task.Run(() =>
             {
                 if (String.IsNullOrWhiteSpace(question)) throw new ArgumentException("Bitte eine Frage eingeben.");
@@ -51,10 +57,19 @@ namespace SkyBridge
                     try
                     {
                         Run(cli, folder, null, false, limit.Token);
+                        using (var output = schema == null ? null : new FileStream(
+                            Path.Combine(folder, "response.json"), FileMode.CreateNew, FileAccess.Write,
+                            FileShare.Read | FileShare.Delete, 4096, FileOptions.DeleteOnClose))
                         using (var file = optionalFrame == null ? null : new FileStream(
                             Path.Combine(folder, "frame.png"), FileMode.CreateNew, FileAccess.ReadWrite,
                             FileShare.Read | FileShare.Delete, 4096, FileOptions.DeleteOnClose))
                         {
+                            if (output != null)
+                            {
+                                var bytes = Encoding.UTF8.GetBytes(schema);
+                                output.Write(bytes, 0, bytes.Length);
+                                output.Flush();
+                            }
                             string info = "Kein Bild beigefügt.";
                             if (file != null)
                             {
@@ -62,8 +77,8 @@ namespace SkyBridge
                                 file.Flush();
                                 info = String.Format("Bildgröße {0} × {1}.", optionalFrame.Width, optionalFrame.Height);
                             }
-                            var prompt = Protocol + info + "\n\nNutzerfrage:\n" + question;
-                            return Run(cli, folder, prompt, file != null, limit.Token);
+                            var prompt = protocol + info + "\n\nNutzerfrage:\n" + question;
+                            return Run(cli, folder, prompt, file != null, limit.Token, output != null);
                         }
                     }
                     catch
@@ -83,9 +98,10 @@ namespace SkyBridge
             }, token);
         }
 
-        static string Run(string cli, string folder, string prompt, bool picture, CancellationToken token)
+        static string Run(string cli, string folder, string prompt, bool picture, CancellationToken token, bool structured = false)
         {
-            var args = prompt == null ? "login status" : Options + (picture ? " --image frame.png" : "") + " -";
+            var args = prompt == null ? "login status" : Options +
+                (structured ? " --output-schema response.json" : "") + (picture ? " --image frame.png" : "") + " -";
             var start = new ProcessStartInfo(cli, args) {
                 WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -204,10 +220,10 @@ namespace SkyBridge
     // One kill-on-close Windows job per request or microphone session.
     internal static class ChildJob
     {
-        internal static SafeFileHandle Create()
+        internal static SafeFileHandle Create(uint maxProcesses = 1)
         {
             var job = CreateJobObject(IntPtr.Zero, null);
-            var limits = new JobLimits { Flags = 0x2000 | 0x8, MaxProcesses = 1 };
+            var limits = new JobLimits { Flags = 0x2000 | 0x8, MaxProcesses = maxProcesses };
             if (!job.IsInvalid && SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits))) return job;
             job.Dispose();
             throw new InvalidOperationException("Windows konnte den Hilfsprozess nicht absichern.");

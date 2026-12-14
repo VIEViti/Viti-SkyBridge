@@ -10,7 +10,7 @@ namespace SkyBridge
 {
     internal sealed partial class Dashboard
     {
-        internal async Task CheckDashboard()
+        internal async Task CheckDashboard(string[] args)
         {
             Show();
             Activate();
@@ -19,6 +19,8 @@ namespace SkyBridge
             OpenPractice();
             for (int i = 0; i < 50 && frame == null; i++) await Task.Delay(70);
             Checks.Verify(frame != null && !armed && target.Handle == practice.Handle, "practice auto-selection");
+            if (args.Contains("--conversation") && args.Contains("--online"))
+                await CheckConversation();
             Arm();
             attach.Checked = true;
             var frozen = frame;
@@ -41,6 +43,66 @@ namespace SkyBridge
             Close();
         }
 
+        async Task CheckConversation()
+        {
+            // Use only generated test audio. Never send live microphone content during tests.
+            string request = await Checks.Dictate("Schreib bitte Hallo Sommer in das aktive Textfeld.");
+            Checks.Verify(SpeechPlan.Normal(request).Contains("hallo sommer"), "Whisper transcribed natural German request");
+            var t = new Talk { Listening = true, HandsFree = true, Status = "Test" };
+            talk = t;
+            practice.ActiveControl = practice.Field;
+            Receive(t, request);
+            for (int i = 0; i < 1000 && t.Busy; ++i) await Task.Delay(100);
+            Checks.Verify(!t.Busy && t.Pending != null && t.Pending.Reply.Script != null &&
+                t.Pending.Reply.Script.StartsWith("text ", StringComparison.Ordinal) &&
+                SpeechPlan.Normal(t.Pending.Reply.Script).Contains("hallo sommer"), "free speech to Codex action proposal");
+            Checks.Verify(!armed && practice.Field.Text == "" && t.Pending.VoiceAllowed, "no input before confirmation");
+            string approval = await Checks.Dictate("Ja, mach das bitte.");
+            Checks.Verify(SpeechPlan.Yes(approval), "natural spoken confirmation recognized");
+            Receive(t, approval);
+            for (int i = 0; i < 100 && t.Busy; ++i) await Task.Delay(50);
+            Checks.Verify(SpeechPlan.Normal(practice.Field.Text).Contains("hallo sommer") && t.Pending == null && !armed,
+                "confirmed voice action reached practice window exactly once");
+
+            var safe = new Reply { Answer = "Übung", Script = "text Zweiter Test" };
+            t.Pending = new SpeechPlan(safe, target, frame.Original, null, true) { Deadline = Now + 30000 };
+            string before = practice.Field.Text;
+            Receive(t, "Nein, lieber nicht.");
+            for (int i = 0; i < 1000 && t.Busy; ++i) await Task.Delay(100);
+            Checks.Verify(t.Pending == null && practice.Field.Text == before, "spoken refusal does not execute");
+            t.Pending = new SpeechPlan(new Reply { App = "uebung", Answer = "Übungsraum" }, null, Size.Empty, null, true)
+                { Deadline = Now + 30000 };
+            attach.Checked = true;
+            Receive(t, "Ja, bitte.");
+            for (int i = 0; i < 80 && (t.Busy || frame == null); i++) await Task.Delay(60);
+            Checks.Verify(talk == t && target.Handle == practice.Handle && !attach.Checked &&
+                frame != null && t.Pending == null && !executing, "confirmed window selection resets image sharing");
+
+            var click = new Reply { Answer = "Klick", Script = "klick 90 170" };
+            t.Pending = new SpeechPlan(click, target, frame.Original, frame.Image, true) { Deadline = Now + 30000 };
+            int start = practice.Clicks;
+            Receive(t, "Ja bitte.");
+            for (int i = 0; i < 100 && t.Busy; ++i) await Task.Delay(50);
+            Checks.Verify(talk == t && practice.Clicks == start + 1, "fresh frame checked before confirmed click");
+            var expired = new SpeechPlan(safe, target, frame.Original, null, true) { Deadline = Now - 10 };
+            bool refused = false;
+            try { expired.Validate(target, frame, Now); } catch (InvalidOperationException) { refused = true; }
+            Checks.Verify(refused, "expired verbal consent cannot run");
+            t.Pending = new SpeechPlan(safe, target, frame.Original, null, true) { Deadline = Now + 30000 };
+            string previousName = practice.Text;
+            practice.Text += " - Changed";
+            await Fresh(target, t.Session.Token);
+            Checks.Verify(t.Pending == null && script.Text == "", "title change invalidates pending action");
+            practice.Text = previousName;
+            t.Pending = new SpeechPlan(safe, target, frame.Original, null, true) { Deadline = Now + 30000 };
+            Receive(t, "Stopp!");
+            Checks.Verify(stopped && talk == null && !armed && !executing, "spoken stop ends conversation and invalidates action");
+            Panic();
+            OpenPractice();
+            for (int i = 0; i < 50 && frame == null; i++) await Task.Delay(70);
+            practice.Field.Clear();
+        }
+
         // Exercise the same WM_HOTKEY dispatch without sending shortcuts to the desktop.
         void DispatchTestHotkey(int id)
         {
@@ -60,6 +122,7 @@ namespace SkyBridge
         [STAThread] static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--speech-worker") { Voice.Worker(); return 0; }
+            if (args.Length == 1 && args[0] == "--speak-worker") { Speaker.Worker(); return 0; }
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             int exit = 1;
@@ -134,12 +197,12 @@ namespace SkyBridge
                     await Task.Delay(300);
                 }
                 Verify(Native.GetForegroundWindow() == form.Handle, "practice is foreground for input tests");
-                await TestInput(form, target, size, signature, clock);
+                await TestInput(form, target, size, signature, clock, args);
             }
             await TestSpeech(args);
         }
 
-        static async Task TestInput(Practice form, Target target, Size size, int signature, Stopwatch clock)
+        static async Task TestInput(Practice form, Target target, Size size, int signature, Stopwatch clock, string[] args)
         {
             var controller = new Controller(target, size, CancellationToken.None);
             await controller.Run("klick 90 170\nklick 85 105\ntext Brücke 42\ntaste Links\ntaste Rechts");
@@ -178,12 +241,66 @@ namespace SkyBridge
                 try { await pending; } catch (InvalidOperationException) { blocked = true; }
                 Verify(blocked && form.Field.Text == "Brücke 42", "takeover on focus loss");
             }
-            using (var app = new Dashboard()) await app.CheckDashboard();
+            using (var app = new Dashboard()) await app.CheckDashboard(args);
+        }
+
+        internal static async Task<string> Dictate(string phrase)
+        {
+            var audio = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SkyBridge-synthetic-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                using (var synth = new System.Speech.Synthesis.SpeechSynthesizer())
+                {
+                    synth.SelectVoice(synth.GetInstalledVoices().First(v => v.Enabled && v.VoiceInfo.Culture.TwoLetterISOLanguageName == "de").VoiceInfo.Name);
+                    synth.SetOutputToWaveFile(audio, new System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,
+                        System.Speech.AudioFormat.AudioBitsPerSample.Sixteen, System.Speech.AudioFormat.AudioChannel.Mono));
+                    synth.Speak(phrase);
+                    synth.SetOutputToNull();
+                }
+                var answer = new TaskCompletionSource<string>();
+                using (var input = new Transcriber(t => answer.TrySetResult(t), s => answer.TrySetException(new Exception(s)), delegate { }))
+                {
+                    await input.StartAsync(audio);
+                    if (await Task.WhenAny(answer.Task, Task.Delay(12000)) != answer.Task)
+                        throw new Exception("No synthetic speech recognized");
+                    var transcript = await answer.Task;
+                    Console.WriteLine("Synthetic transcript: " + transcript);
+                    return transcript;
+                }
+            }
+            finally { if (System.IO.File.Exists(audio)) System.IO.File.Delete(audio); }
         }
 
         static async Task TestSpeech(string[] args)
         {
             if (!args.Contains("--skip-voice")) Console.WriteLine("PASS  " + await Task.Run(() => Voice.SelfTest()));
+            if (!args.Contains("--skip-voice")) Console.WriteLine("PASS  " + await Task.Run(() => Speaker.SelfTest()));
+            if (args.Contains("--conversation"))
+            {
+                Verify(SpeechPlan.Yes("Ja, mach das bitte!") && !SpeechPlan.Yes("Ja, aber nicht jetzt."), "bounded confirmations");
+                Verify(SpeechPlan.No("Nein, lieber nicht!") && !SpeechPlan.Yes("Das war nicht richtig."), "spoken veto");
+                var invalid = Conversation.Decode("{\"answer\":\"Test\",\"app\":\"\",\"steps\":[\"text ok\",\"taste Enter\"]}", Size.Empty, new Size(200, 200));
+                Verify(invalid.Script == null && invalid.App == null, "reject whole unsafe action");
+                Verify(!SpeechPlan.Suitable(new Target { Monitor = "Test" }), "screen sharing disabled in voice mode for monitors");
+                if (args.Contains("--no-input"))
+                    Verify(SpeechPlan.Normal(await Dictate("Kannst du mir erklären, warum der Himmel blau ist?")).Contains("himmel"), "free German speech");
+                if (args.Contains("--microphone"))
+                {
+                    using (var mic = new Transcriber(delegate { }, delegate { }, delegate { }))
+                    {
+                        await mic.StartAsync();
+                        using (var worker = Process.GetProcessById(mic.ProcessId))
+                        {
+                            await mic.MuteAsync(true);
+                            await mic.MuteAsync(false);
+                            await mic.MuteAsync(true);
+                            Verify(!worker.HasExited, "Whisper microphone pause and resume");
+                            mic.Dispose();
+                            Verify(worker.WaitForExit(3000), "Whisper process terminated");
+                        }
+                    }
+                }
+            }
             if (args.Contains("--microphone"))
             {
                 int ended = 0;

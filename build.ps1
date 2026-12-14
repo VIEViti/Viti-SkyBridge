@@ -23,4 +23,7 @@ if ($Tests) {
     & $csc @options @refs /target:winexe "/win32icon:$dir\SkyBridge.ico" "/out:$out" @sources
 }
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
+$speech = Join-Path $dir 'speech'
+New-Item -ItemType Directory -Force -Path $speech | Out-Null
+Copy-Item -LiteralPath "$PSScriptRoot\speech\transcribe.py" -Destination $speech -Force
 Write-Output $out
