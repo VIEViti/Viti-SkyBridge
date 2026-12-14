@@ -1,5 +1,10 @@
 # Viti SkyBridge
 
+> [!IMPORTANT]
+> **Früher Prototyp** · SkyBridge zeigt die Idee einer frei zugänglichen Alternative zu Skydive für Windows. **Die Anbindung an Automic Chat fehlt noch.** Bis zur zuverlässigen Nutzung im Alltag ist noch viel Entwicklungs- und Testarbeit nötig.
+>
+> **Early prototype** · SkyBridge explores the idea of a freely accessible alternative to Skydive for Windows. **Automic Chat integration is still missing.** Substantial development and testing are needed before SkyBridge is ready for everyday use.
+
 Eine verschiebbare, animierte blaue Kugel für Windows. Du kannst ganz normal auf Deutsch sprechen, etwas tippen, dir ein Bedienelement zeigen lassen und eine Aktion im gewünschten Fenster bestätigen. Spracherkennung und Sprachausgabe laufen lokal. Für Antworten und Aktionsvorschläge nutzt SkyBridge die Codex-CLI mit ChatGPT-Anmeldung.
 
 Independent Windows assistant with offline German speech recognition, spoken replies, visual guidance and confirmed desktop actions through Codex. No local network server or separate API key.
