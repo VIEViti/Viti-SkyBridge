@@ -62,7 +62,7 @@ taste Tab
 
 ### Sprachbefehle
 
-„Brücke“ vor Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, Tabulator, Eingabe, Escape, Links oder Rechts sagen. „Stopp“, „Notaus“ und „Brücke Stopp“ lösen den Not-Aus aus. „Brücke Pause“ gibt die Kontrolle zurück. Die lokale Grammatik unterstützt kein freies Diktat. Hintergrundgeräusche und andere Stimmen können zu Fehlentscheidungen führen. Für verlässlichen Abbruch die Tastenkürzel nutzen.
+„Brücke“ vor Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, Tabulator, Eingabe, Escape, Links oder Rechts sagen. „Stopp“, „Notaus“ und „Brücke Stopp“ lösen den Not-Aus aus. „Brücke Pause“ gibt die Kontrolle zurück. Die lokale Grammatik unterstützt kein freies Diktat. Das Mikrofon läuft in einem eigenen, an SkyBridge gebundenen Prozess. An das Hauptfenster gehen nur feste Befehle und Statusmeldungen. Beim Stopp schließt die App den zugehörigen Windows-Job. Hintergrundgeräusche und andere Stimmen können zu Fehlentscheidungen führen. Für verlässlichen Abbruch die Tastenkürzel nutzen.
 
 ## Datenschutz und Grenzen
 
@@ -80,7 +80,7 @@ taste Tab
 .\build\Checks.exe
 ```
 
-Eine laufende SkyBridge-Instanz vorher schließen, damit beide Tastenkürzel frei sind. Die Tests öffnen einen eigenen Übungsraum. Maus und Tastatur kurz ruhen lassen. Geprüft werden unter anderem der echte Windows-Eingabepfad, Abbruch während der Unicode-Eingabe, Fokusverlust, Bildänderungen, OCR, Einfrieren des Bildanhangs, Not-Aus, Wiederanlaufsperre, GPT-Vorschlagsfilter und synthetische Sprachbefehle. Mit `--skip-voice` den Sprachtest auslassen. Nur `--microphone` öffnet das Standardmikrofon für eine Sekunde und verwirft die Ergebnisse. Nur `--online` sendet ein Bild des Testfensters und eine Abbruchprobe an Codex. Ein Fehler führt zum Exitcode 1.
+Eine laufende SkyBridge-Instanz vorher schließen, damit beide Tastenkürzel frei sind. Die Tests öffnen einen eigenen Übungsraum. Maus und Tastatur kurz ruhen lassen. Geprüft werden unter anderem der echte Windows-Eingabepfad, Abbruch während der Unicode-Eingabe, Fokusverlust, Bildänderungen, OCR, Einfrieren des Bildanhangs, Not-Aus, Wiederanlaufsperre, GPT-Vorschlagsfilter und synthetische Sprachbefehle. Mit `--skip-voice` den Sprachtest auslassen. `--no-input` überspringt die aktiven Eingabe- und Dashboardtests, falls das Übungsfenster keinen Fokus bekommen kann. Nur `--microphone` öffnet das Standardmikrofon für eine Sekunde und verwirft die Ergebnisse. Nur `--online` sendet ein Bild des Testfensters und eine Abbruchprobe an Codex. Ein Fehler führt zum Exitcode 1.
 
 ## Lizenz
 

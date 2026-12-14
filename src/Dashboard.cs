@@ -11,8 +11,9 @@ namespace SkyBridge
 {
     internal static class Program
     {
-        [STAThread] static void Main()
+        [STAThread] static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--speech-worker") { Voice.Worker(); return; }
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -386,7 +387,7 @@ namespace SkyBridge
             old.Dispose();
             var oldVoice = voice;
             voice = null;
-            if (oldVoice != null) Task.Run(() => oldVoice.Dispose());
+            if (oldVoice != null) oldVoice.Dispose();
             auto.Checked = attach.Checked = false;
             proposed = null;
             preview.Image = null;
@@ -589,7 +590,7 @@ namespace SkyBridge
             finally { executing = false; Sync(); }
         }
 
-        void ToggleMic()
+        async void ToggleMic()
         {
             if (voice != null) { Stop(false); return; }
             Voice current = null;
@@ -607,11 +608,20 @@ namespace SkyBridge
                         default: Execute(cmd, true); break;
                     }
                 }), s => Post(delegate { if (voice == current) Message(s); }));
-                current.Start();
                 voice = current;
+                Sync();
+                Message("Standardmikrofon wird geöffnet …");
+                await current.StartAsync();
+                if (voice != current) return;
                 Message("Mikrofon aktiv. „Brücke Lesen“ oder „Stopp“. Für Eingaben erst freigeben, dann zum Ziel wechseln.");
             }
-            catch (Exception ex) { if (current != null) current.Dispose(); Message("Mikrofon aus. " + ex.Message); }
+            catch (Exception ex)
+            {
+                if (voice != current) return;
+                voice = null;
+                if (current != null) current.Dispose();
+                Message("Mikrofon aus. " + ex.Message);
+            }
             Sync();
         }
 

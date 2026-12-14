@@ -59,6 +59,7 @@ namespace SkyBridge
 
         [STAThread] static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--speech-worker") { Voice.Worker(); return 0; }
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             int exit = 1;
@@ -123,6 +124,23 @@ namespace SkyBridge
             var clock = Stopwatch.StartNew();
             for (int i = 0; i < 20; i++) using (var frame = await Task.Run(() => Frame.Capture(target))) { }
             Console.WriteLine("Mean capture {0:F2} ms", clock.Elapsed.TotalMilliseconds / 20);
+            if (!args.Contains("--no-input"))
+            {
+                if (Native.GetForegroundWindow() != form.Handle)
+                {
+                    form.Text = "SkyBridge · Für den Eingabetest bitte ins Übungsfenster klicken";
+                    form.Activate();
+                    for (int i = 0; i < 80 && Native.GetForegroundWindow() != form.Handle; ++i) await Task.Delay(100);
+                    await Task.Delay(300);
+                }
+                Verify(Native.GetForegroundWindow() == form.Handle, "practice is foreground for input tests");
+                await TestInput(form, target, size, signature, clock);
+            }
+            await TestSpeech(args);
+        }
+
+        static async Task TestInput(Practice form, Target target, Size size, int signature, Stopwatch clock)
+        {
             var controller = new Controller(target, size, CancellationToken.None);
             await controller.Run("klick 90 170\nklick 85 105\ntext Brücke 42\ntaste Links\ntaste Rechts");
             Verify(form.Clicks == 1 && form.Field.Text == "Brücke 42" && form.Field.SelectionStart == 9, "real click + Unicode + arrow keys");
@@ -161,15 +179,26 @@ namespace SkyBridge
                 Verify(blocked && form.Field.Text == "Brücke 42", "takeover on focus loss");
             }
             using (var app = new Dashboard()) await app.CheckDashboard();
+        }
+
+        static async Task TestSpeech(string[] args)
+        {
             if (!args.Contains("--skip-voice")) Console.WriteLine("PASS  " + await Task.Run(() => Voice.SelfTest()));
             if (args.Contains("--microphone"))
             {
                 int ended = 0;
                 using (var voice = new Voice(delegate { }, delegate { Interlocked.Exchange(ref ended, 1); }))
                 {
-                    voice.Start();
-                    await Task.Delay(1000);
-                    Verify(Interlocked.CompareExchange(ref ended, 0, 0) == 0, "default microphone initialized for one second");
+                    await voice.StartAsync();
+                    using (var worker = Process.GetProcessById(voice.ProcessId))
+                    {
+                        await Task.Delay(1000);
+                        Verify(!worker.HasExited && Interlocked.CompareExchange(ref ended, 0, 0) == 0, "default microphone initialized for one second");
+                        var timer = Stopwatch.StartNew();
+                        voice.Dispose();
+                        Verify(worker.WaitForExit(2000), "microphone process stopped");
+                        Console.WriteLine("Audio process stopped in {0} ms", timer.ElapsedMilliseconds);
+                    }
                 }
             }
         }

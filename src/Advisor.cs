@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -100,20 +100,11 @@ namespace SkyBridge
                     env.Remove(key);
 
             token.ThrowIfCancellationRequested();
-            using (var job = CreateJobObject(IntPtr.Zero, null))
+            using (var job = ChildJob.Create())
             using (var process = new Process { StartInfo = start })
             {
-                // A single-process job prevents launching other programs, and closes with SkyBridge.
-                var limits = new JobLimits { Flags = 0x2000 | 0x8, MaxProcesses = 1 };
-                if (job.IsInvalid || !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)))
-                    throw new InvalidOperationException("Windows konnte den Codex-Prozess nicht absichern.");
-                process.Start();
-                if (!AssignProcessToJobObject(job, process.Handle))
-                {
-                    if (!process.HasExited) process.Kill();
-                    throw new InvalidOperationException("Codex konnte nicht isoliert werden.");
-                }
-                using (token.Register(() => TerminateJobObject(job, 1)))
+                ChildJob.Start(job, process);
+                using (token.Register(() => ChildJob.TerminateJobObject(job, 1)))
                 {
                     // Drain both streams. The CLI writes login status to stderr in current releases.
                     var error = process.StandardError.ReadToEndAsync();
@@ -203,26 +194,48 @@ namespace SkyBridge
             throw new InvalidOperationException("Codex Desktop oder codex.exe im PATH erforderlich.");
         }
 
-        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION layout for the x64 build.
-        [StructLayout(LayoutKind.Explicit, Size = 144)]
-        struct JobLimits
-        {
-            [FieldOffset(16)] public uint Flags;
-            [FieldOffset(40)] public uint MaxProcesses;
-        }
-
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern int GetPackagesByPackageFamily(string family, ref int count, [Out] IntPtr[] names,
             ref int bufferLength, IntPtr buffer);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern int GetPackagePathByFullName(IntPtr name, ref int length, StringBuilder path);
+    }
+
+    // One kill-on-close Windows job per request or microphone session.
+    internal static class ChildJob
+    {
+        internal static SafeFileHandle Create()
+        {
+            var job = CreateJobObject(IntPtr.Zero, null);
+            var limits = new JobLimits { Flags = 0x2000 | 0x8, MaxProcesses = 1 };
+            if (!job.IsInvalid && SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits))) return job;
+            job.Dispose();
+            throw new InvalidOperationException("Windows konnte den Hilfsprozess nicht absichern.");
+        }
+
+        internal static void Start(SafeFileHandle job, Process process)
+        {
+            process.Start();
+            if (AssignProcessToJobObject(job, process.Handle)) return;
+            if (!process.HasExited) process.Kill();
+            throw new InvalidOperationException("Der Hilfsprozess konnte nicht isoliert werden.");
+        }
+
+        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION layout for the x64 build.
+        [StructLayout(LayoutKind.Explicit, Size = 144)]
+        internal struct JobLimits
+        {
+            [FieldOffset(16)] public uint Flags;
+            [FieldOffset(40)] public uint MaxProcesses;
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         static extern SafeFileHandle CreateJobObject(IntPtr security, string name);
         [DllImport("kernel32.dll")]
-        static extern bool SetInformationJobObject(SafeFileHandle job, int type, ref JobLimits limits, int length);
+        internal static extern bool SetInformationJobObject(SafeFileHandle job, int type, ref JobLimits limits, int length);
         [DllImport("kernel32.dll")]
-        static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr handle);
+        internal static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr handle);
         [DllImport("kernel32.dll")]
-        static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
+        internal static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
     }
 }
