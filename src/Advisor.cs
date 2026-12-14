@@ -56,7 +56,7 @@ namespace SkyBridge
                     Directory.CreateDirectory(folder);
                     try
                     {
-                        Run(cli, folder, null, false, limit.Token);
+                        CheckLogin(cli, folder, limit.Token);
                         using (var output = schema == null ? null : new FileStream(
                             Path.Combine(folder, "response.json"), FileMode.CreateNew, FileAccess.Write,
                             FileShare.Read | FileShare.Delete, 4096, FileOptions.DeleteOnClose))
@@ -174,7 +174,12 @@ namespace SkyBridge
             return complete ? answer : null;
         }
 
-        static string FindCli()
+        internal static void CheckLogin(string cli, string folder, CancellationToken token)
+        {
+            Run(cli, folder, null, false, token);
+        }
+
+        internal static string FindCli()
         {
             // The Store app may be available even when Explorer's PATH lacks codex.exe.
             const string family = "OpenAI.Codex_2p2nqsd0c76g0";

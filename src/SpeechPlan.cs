@@ -19,7 +19,7 @@ namespace SkyBridge
         internal readonly string Summary;
         internal readonly string Title;
         internal readonly string ProcessName;
-        internal readonly int[] Patch;
+        internal readonly int[] Patch, DestinationPatch;
         internal bool VoiceAllowed;
         internal long Deadline;
 
@@ -81,6 +81,7 @@ namespace SkyBridge
         {
             switch (key)
             {
+                case "paint": return "Paint";
                 case "editor": return "Editor";
                 case "rechner": return "Taschenrechner";
                 case "explorer": return "Datei-Explorer";
@@ -93,6 +94,7 @@ namespace SkyBridge
         {
             switch (key)
             {
+                case "paint": return Path.Combine(Environment.SystemDirectory, "mspaint.exe");
                 case "editor": return Path.Combine(Environment.SystemDirectory, "notepad.exe");
                 case "rechner": return Path.Combine(Environment.SystemDirectory, "calc.exe");
                 case "explorer": return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
@@ -131,16 +133,35 @@ namespace SkyBridge
             }
             if (!Suitable(target) || target.Bounds().Size != size)
                 throw new InvalidOperationException("Für dieses Ziel sind Spracheingaben gesperrt.");
+            if (reply.RequestImage)
+            {
+                if (shared != null || reply.Script != null)
+                    throw new InvalidOperationException("Ungültige Bildanfrage.");
+                Summary = "für diese Frage ein einzelnes Bild des aktuellen Fensters von " + ProcessName + " an Codex senden";
+                return;
+            }
             var descriptions = new List<string>();
             foreach (var step in Step.Parse(reply.Script, size))
             {
                 switch (step.Name)
                 {
-                    case "klick":
+                    case "ziehen":
+                        if (shared == null || !step.Position.HasValue || !step.Destination.HasValue ||
+                            Step.Parse(reply.Script, size).Count != 1)
+                            throw new InvalidOperationException("Bitte zuerst das aktuelle Fensterbild freigeben.");
+                        Patch = Sample(shared, size, step.Position.Value);
+                        DestinationPatch = Sample(shared, size, step.Destination.Value);
+                        descriptions.Add("die markierte Stelle zum Ziel ziehen");
+                        VoiceAllowed = false;
+                        break;
+                    case "maus": case "rechtsklick": case "doppelklick": case "klick":
                         if (shared == null || !step.Position.HasValue || descriptions.Count != 0)
                             throw new InvalidOperationException("Bitte zuerst das aktuelle Fensterbild freigeben.");
                         Patch = Sample(shared, size, step.Position.Value);
-                        descriptions.Add("die markierte Stelle anklicken");
+                        descriptions.Add(step.Name == "maus" ? "den Zeiger an die markierte Stelle bewegen" :
+                            step.Name == "rechtsklick" ? "mit rechts auf die Markierung klicken" :
+                            step.Name == "doppelklick" ? "die markierte Stelle doppelt anklicken" : "die markierte Stelle anklicken");
+                        if (step.Name != "klick" && step.Name != "maus") VoiceAllowed = false;
                         break;
                     case "text":
                         descriptions.Add("„" + step.Value + "“ schreiben");
@@ -185,6 +206,9 @@ namespace SkyBridge
                 throw new InvalidOperationException("Das Fenster hat sich geändert oder die Vorschau ist veraltet.");
             if (Patch != null && !Patch.SequenceEqual(Sample(latest.Image, Size, Step.Parse(Reply.Script, Size)[0].Position.Value)))
                 throw new InvalidOperationException("Das Klickziel hat sich geändert. Bitte neu anfragen.");
+            if (DestinationPatch != null && !DestinationPatch.SequenceEqual(
+                Sample(latest.Image, Size, Step.Parse(Reply.Script, Size)[0].Destination.Value)))
+                throw new InvalidOperationException("Das Ziel wurde verändert. Bitte neu anfragen.");
         }
     }
 }

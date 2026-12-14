@@ -12,6 +12,7 @@ namespace SkyBridge
         public string Name;
         public string Value;
         public Point? Position;
+        public Point? Destination;
         public int Delay;
         public ushort Key;
         static readonly Dictionary<string, Keys> KeysByName = new Dictionary<string, Keys>(StringComparer.OrdinalIgnoreCase) {
@@ -20,6 +21,15 @@ namespace SkyBridge
             { "Pos1", Keys.Home }, { "Ende", Keys.End }, { "Leertaste", Keys.Space },
             { "Zurück", Keys.Back }, { "Bildauf", Keys.PageUp }, { "Bildab", Keys.PageDown }
         };
+
+        static Point Coordinates(string[] values, int index, Size size)
+        {
+            int x, y;
+            if (!Int32.TryParse(values[index], out x) || !Int32.TryParse(values[index + 1], out y) ||
+                !new Rectangle(Point.Empty, size).Contains(x, y))
+                throw new ArgumentException("Ungültige Fensterkoordinaten.");
+            return new Point(x, y);
+        }
 
         // Parse and bound the whole batch before injecting its first input.
         public static List<Step> Parse(string script, Size size)
@@ -36,14 +46,15 @@ namespace SkyBridge
                 switch (s.Name)
                 {
                     case "klick": case "doppelklick": case "rechtsklick": case "maus": case "hoch": case "runter":
-                        if (xy.Length != 0)
-                        {
-                            int x, y;
-                            if (xy.Length != 2 || !Int32.TryParse(xy[0], out x) || !Int32.TryParse(xy[1], out y) ||
-                                !new Rectangle(Point.Empty, size).Contains(x, y))
-                                throw new ArgumentException("Ungültige Fensterkoordinaten.");
-                            s.Position = new Point(x, y);
-                        }
+                        if (xy.Length == 0) break;
+                        if (xy.Length != 2) throw new ArgumentException("Ungültige Fensterkoordinaten.");
+                        s.Position = Coordinates(xy, 0, size);
+                        break;
+                    case "ziehen":
+                        if (xy.Length != 4) throw new ArgumentException("Zum Ziehen Start und Ziel angeben, z. B. ziehen 20 30 180 90.");
+                        s.Position = Coordinates(xy, 0, size);
+                        s.Destination = Coordinates(xy, 2, size);
+                        if (s.Position == s.Destination) throw new ArgumentException("Start und Ziel müssen verschieden sein.");
                         break;
                     case "text":
                         if (s.Value.Length == 0 || s.Value.Length > 1000) throw new ArgumentException("Text mit 1 bis 1000 Zeichen angeben.");
@@ -67,19 +78,25 @@ namespace SkyBridge
         }
     }
 
+    internal enum ActionSpeed { Deliberate, Balanced, Fast }
+
     internal sealed class Controller
     {
         readonly Target target;
         readonly Size expected;
         readonly CancellationToken token;
+        readonly ActionSpeed speed;
+        readonly object mouseGate = new object();
+        volatile bool dragging;
         uint last;
         Point cursor;
-        public Controller(Target target, Size expected, CancellationToken token)
+        public Controller(Target target, Size expected, CancellationToken token, ActionSpeed speed = ActionSpeed.Balanced)
         {
             if (target == null || target.Monitor != null) throw new ArgumentException("Ein einzelnes Fenster auswählen.");
             this.target = target;
             this.expected = expected;
             this.token = token;
+            this.speed = speed;
         }
 
         static uint Stamp()
@@ -99,16 +116,20 @@ namespace SkyBridge
             if (Stamp() != last || Cursor.Position != cursor)
                 throw new InvalidOperationException("Übernahme: manuelle Eingabe erkannt.");
             foreach (int key in Modifiers)
-                if (Native.GetAsyncKeyState(key) < 0) throw new InvalidOperationException("Übernahme: Taste oder Maustaste aktiv.");
+                if ((Native.GetAsyncKeyState(key) < 0) != (dragging && key == 1))
+                    throw new InvalidOperationException("Übernahme: Tasten- oder Mauszustand geändert.");
         }
 
         static readonly int[] Modifiers = { 1, 2, 4, 16, 17, 18, 91, 92 };
         void Send(params Native.Input[] events)
         {
-            Check();
-            if (Native.SendInput((uint)events.Length, events, 40) != events.Length)
-                throw new InvalidOperationException("Windows hat die Eingabe blockiert.");
-            Remember();
+            lock (mouseGate)
+            {
+                Check();
+                if (Native.SendInput((uint)events.Length, events, 40) != events.Length)
+                    throw new InvalidOperationException("Windows hat die Eingabe blockiert.");
+                Remember();
+            }
         }
 
         async Task Wait(int ms)
@@ -129,23 +150,93 @@ namespace SkyBridge
             return new Native.Input { Type = 1, Key = key, Code = unicode, KeyFlags = flags };
         }
 
+        Point[] PathTo(Point destination, bool drag)
+        {
+            var start = cursor;
+            int count = drag ? (speed == ActionSpeed.Deliberate ? 24 : speed == ActionSpeed.Fast ? 8 : 14)
+                : (speed == ActionSpeed.Deliberate ? 14 : speed == ActionSpeed.Fast ? 1 : 4);
+            var path = new Point[count];
+            for (int i = 1; i <= count; i++)
+            {
+                double fraction = (1 - Math.Cos(Math.PI * i / count)) / 2;
+                path[i - 1] = new Point(start.X + (int)Math.Round((destination.X - start.X) * fraction),
+                    start.Y + (int)Math.Round((destination.Y - start.Y) * fraction));
+            }
+            return path;
+        }
+
+        async Task MoveAlong(Point[] path, Rectangle bounds, bool drag)
+        {
+            Rectangle screen = SystemInformation.VirtualScreen;
+            var move = Mouse(0xC001); // absolute, virtual desktop, move
+            foreach (Point p in path)
+            {
+                if (drag)
+                {
+                    if (target.Bounds() != bounds) throw new InvalidOperationException("Fenster verschoben.");
+                    Hit(p);
+                }
+                move.X = (int)(((long)(p.X - screen.X) * 65536 + 32768) / screen.Width);
+                move.Y = (int)(((long)(p.Y - screen.Y) * 65536 + 32768) / screen.Height);
+                Send(move);
+                await Wait(speed == ActionSpeed.Deliberate ? 25 : 16);
+                if (drag && cursor != p) throw new InvalidOperationException("Position geändert.");
+            }
+        }
+
+        // Stop may also be shutting down the UI loop. Release immediately from
+        // the cancellation callback, independently of focus and token checks.
+        void ReleaseDrag()
+        {
+            lock (mouseGate)
+            {
+                for (int i = 0; dragging && i < 3; ++i)
+                    if (Native.SendInput(1, new[] { Mouse(4) }, 40) == 1) dragging = false;
+            }
+        }
+
+        async Task Drag(Point destination, Rectangle bounds)
+        {
+            destination.Offset(bounds.Location);
+            var path = PathTo(destination, true);
+            foreach (Point p in path) Hit(p);
+            using (token.Register(ReleaseDrag))
+            {
+                try
+                {
+                    lock (mouseGate)
+                    {
+                        Hit(cursor);
+                        if (target.Bounds() != bounds) throw new InvalidOperationException("Fenster verschoben.");
+                        if (Native.SendInput(1, new[] { Mouse(2) }, 40) != 1)
+                            throw new InvalidOperationException("Windows hat die Eingabe blockiert.");
+                        dragging = true;
+                        Remember();
+                    }
+                    await Wait(35);
+                    await MoveAlong(path, bounds, true);
+                    Hit(destination);
+                    if (target.Bounds() != bounds) throw new InvalidOperationException("Fenster verschoben.");
+                }
+                finally
+                {
+                    ReleaseDrag();
+                    if (dragging) throw new InvalidOperationException("Windows blockiert das Loslassen. Bitte die linke Maustaste selbst lösen.");
+                }
+            }
+            Remember();
+        }
+
         async Task Pointer(Step s)
         {
             Rectangle b = target.Bounds();
             Point p = s.Position ?? cursor;
             if (s.Position.HasValue) p.Offset(b.Location);
             Hit(p);
-            if (p != cursor)
-            {
-                Rectangle screen = SystemInformation.VirtualScreen;
-                var move = Mouse(0xC001); // absolute, virtual desktop, move
-                move.X = (int)(((long)(p.X - screen.X) * 65536 + 32768) / screen.Width);
-                move.Y = (int)(((long)(p.Y - screen.Y) * 65536 + 32768) / screen.Height);
-                Send(move);
-                await Wait(35);
-            }
+            if (p != cursor) await MoveAlong(PathTo(p, false), b, false);
             if (p != cursor || b != target.Bounds()) throw new InvalidOperationException("Position geändert.");
             Hit(cursor);
+            if (s.Name == "ziehen") { await Drag(s.Destination.Value, b); return; }
             if (s.Name == "maus") return;
             if (s.Name == "hoch" || s.Name == "runter")
             {
@@ -190,7 +281,8 @@ namespace SkyBridge
                             keys[k * 2 + 1] = Keyboard(0, ch, 6);
                         }
                         Send(keys);
-                        if (++batch == 5) { batch = 0; await Wait(15); }
+                        if (++batch == (speed == ActionSpeed.Deliberate ? 1 : speed == ActionSpeed.Fast ? 10 : 5))
+                        { batch = 0; await Wait(speed == ActionSpeed.Deliberate ? 45 : 15); }
                     }
                 }
                 else if (s.Name == "taste")
@@ -199,7 +291,7 @@ namespace SkyBridge
                     Send(Keyboard(s.Key, 0, ext), Keyboard(s.Key, 0, ext | 2));
                 }
                 else await Pointer(s);
-                await Wait(45);
+                await Wait(speed == ActionSpeed.Deliberate ? 240 : speed == ActionSpeed.Fast ? 20 : 45);
             }
         }
     }

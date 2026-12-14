@@ -21,8 +21,10 @@ namespace SkyBridge
             bool owner;
             using (var single = new Mutex(true, @"Local\Viti.SkyBridge.Desktop", out owner))
             {
-                if (!owner) { MessageBox.Show("SkyBridge ist bereits geöffnet.", "Viti SkyBridge"); return; }
-                using (var form = new Dashboard()) Application.Run(form);
+                if (!owner) return;
+                using (var form = new Dashboard())
+                using (var button = new FloatingButton(form))
+                    Application.Run(button);
             }
         }
     }
@@ -30,7 +32,13 @@ namespace SkyBridge
     internal sealed class Preview : Control
     {
         public Bitmap Image;
-        public Point? Pin;
+        Point? pin;
+        public Point? End;
+        public Point? Pin
+        {
+            get { return pin; }
+            set { pin = value; End = null; }
+        }
         public Rectangle ImageBox
         {
             get
@@ -68,6 +76,15 @@ namespace SkyBridge
                     {
                         g.DrawEllipse(dark, p.X - 10, p.Y - 10, 20, 20);
                         g.DrawEllipse(mint, p.X - 10, p.Y - 10, 20, 20);
+                        if (End.HasValue)
+                        {
+                            Point q = Frame.Map(End.Value, Image.Size, rect.Size);
+                            q.Offset(rect.Location);
+                            mint.EndCap = LineCap.ArrowAnchor;
+                            g.DrawLine(dark, p, q);
+                            g.DrawLine(mint, p, q);
+                            g.DrawEllipse(mint, q.X - 9, q.Y - 9, 18, 18);
+                        }
                     }
                 }
                 return;
@@ -170,8 +187,10 @@ namespace SkyBridge
         bool ready;
         long Now { get { return Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000); } }
 
-        public Dashboard()
+        readonly bool receiveLiveSpeech;
+        public Dashboard(bool allowLiveSpeech = true)
         {
+            receiveLiveSpeech = allowLiveSpeech;
             Text = "Viti SkyBridge";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
@@ -216,7 +235,7 @@ namespace SkyBridge
                 if (talk != null)
                 {
                     talk.SharedTitle = attach.Checked ? SpeechPlan.TitleOf(target) : null;
-                    if (!changingTarget) Message(attach.Checked ? "Gespräch mit Bild. Pro Frage wird ein Fensterbild geteilt." : "Gespräch ohne Bild. Nur Text geht an Codex.");
+                    if (!changingTarget) Message(attach.Checked ? "Gespräch mit Bild. Pro Schritt wird ein Fensterbild geteilt." : "Gespräch ohne Bild. Nur Text geht an Codex.");
                     Sync();
                     return;
                 }
@@ -244,7 +263,7 @@ namespace SkyBridge
             arm = ButtonOn(bottom, "Freigeben", Arm);
             run = ButtonOn(bottom, "Ausführen", () => Execute(script.Text, false), Mint);
             state = LabelOn(this, "", 10, false, Muted);
-            caption = LabelOn(this, "VITI    /    1.1", 9, true, Muted);
+            caption = LabelOn(this, "VITI    /    1.2", 9, true, Muted);
             caption.TextAlign = ContentAlignment.MiddleRight;
             timer.Interval = 330;
             timer.Tick += delegate { CaptureNext(); };
@@ -253,7 +272,24 @@ namespace SkyBridge
             ClientSize = new Size(Math.Min(U(1110), work.Width - 48), Math.Min(U(752), work.Height - 90));
             MinimumSize = new Size(Math.Min(U(940), work.Width - 20), Math.Min(U(640), work.Height - 20));
             LayoutControls();
-            Shown += delegate {
+            Shown += delegate { InitializeControls(); };
+            FormClosing += delegate(object sender, FormClosingEventArgs e) {
+                if (floating != null && !ending && e.CloseReason == CloseReason.UserClosing)
+                {
+                    e.Cancel = true;
+                    Stop(false);
+                    Hide();
+                    return;
+                }
+                ShutDown();
+            };
+        }
+
+        bool initialized;
+        internal void InitializeControls()
+        {
+                if (initialized) return;
+                initialized = true;
                 bool takeover = Native.RegisterHotKey(Handle, 51, 0x4003, (uint)Keys.F9);
                 bool emergency = Native.RegisterHotKey(Handle, 52, 0x4003, (uint)Keys.F10);
                 hotkeys = takeover && emergency;
@@ -261,16 +297,21 @@ namespace SkyBridge
                 Message(hotkeys ? "Bereit. Für den ersten Versuch „Übungsraum“ wählen." :
                     "Globale Tasten belegt. Eingaben gesperrt. Konflikt beheben und neu starten.");
                 Sync();
-            };
-            FormClosing += delegate {
+        }
+
+        internal void ShutDown()
+        {
+                if (ending) return;
                 ending = true;
                 Stop(true);
                 if (practice != null && !practice.IsDisposed) practice.Close();
                 Native.UnregisterHotKey(Handle, 51);
                 Native.UnregisterHotKey(Handle, 52);
+                Native.UnregisterHotKey(Handle, 53);
+                Native.UnregisterHotKey(Handle, 54);
+                escapeTimer.Dispose();
                 timer.Dispose();
                 session.Dispose();
-            };
         }
 
         Label LabelOn(Control parent, string text, float size, bool bold, Color color)
@@ -352,6 +393,11 @@ namespace SkyBridge
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x0312 && !ending && floating != null)
+            {
+                if (m.WParam.ToInt32() == 53) { ToggleFromButton(Native.GetForegroundWindow()); return; }
+                if (m.WParam.ToInt32() == 54) { SwitchMode(); return; }
+            }
             if (m.Msg == 0x0312 && (m.WParam.ToInt32() == 51 || m.WParam.ToInt32() == 52))
             {
                 Stop(m.WParam.ToInt32() == 52);
@@ -360,7 +406,14 @@ namespace SkyBridge
             base.WndProc(ref m);
         }
 
-        void Message(string text) { state.Text = text; }
+        void Message(string text)
+        {
+            state.Text = text;
+            if (floating != null && !Visible && !ending && !openingFromButton &&
+                (text.StartsWith("Aufnahme gestoppt") || text.StartsWith("Aktion angehalten") ||
+                 text.StartsWith("Aktion gestoppt") || text.StartsWith("Die Bildfreigabe")))
+                floating.Notice(text);
+        }
         void Sync()
         {
             if (ending) return;
@@ -392,6 +445,7 @@ namespace SkyBridge
             script.Enabled = !stopped && !executing;
             preview.Cursor = valid ? Cursors.Cross : Cursors.Default;
             SyncTalk();
+            RefreshButton();
         }
 
         void Stop(bool emergency)
@@ -399,6 +453,8 @@ namespace SkyBridge
             stopped |= emergency;
             timer.Stop();
             streaming = armed = false;
+            ResetInteraction();
+            StopLimits();
             var oldTalk = talk;
             talk = null;
             if (oldTalk != null)
@@ -532,7 +588,7 @@ namespace SkyBridge
                     var p = talk.Pending;
                     bool resized = frame.Original != next.Original;
                     if (resized) ++talk.Change;
-                    if (p != null && p.Reply.Script != null && (resized || p.Title != SpeechPlan.TitleOf(selected)))
+                    if (p != null && p.Reply.App == null && (resized || p.Title != SpeechPlan.TitleOf(selected)))
                     {
                         CancelProposal(talk);
                         talk.Status = "Hört zu";
@@ -557,13 +613,23 @@ namespace SkyBridge
                 preview.Invalidate();
                 info.Text = String.Format("{0} × {1}   ·   {2} ms", next.Original.Width, next.Original.Height, Now - start);
                 still = changed ? 0 : still + 1;
-                timer.Interval = still > 6 && !armed ? 950 : 330;
+                bool background = !Visible && talk != null && !attach.Checked && !armed && !auto.Checked &&
+                    !talk.OneFrame && !talk.Busy && talk.Pending == null;
+                timer.Interval = background ? 1200 : still > 6 && !armed ? 950 : 330;
                 if (auto.Checked && Now - lastRead >= (changed ? 1400 : 5500)) Read(false);
                 if (controlsChanged) Sync();
             }
             catch (Exception ex)
             {
-                if (!token.IsCancellationRequested && selected == target) { Stop(false); Message("Aufnahme gestoppt. " + ex.Message); }
+                if (!token.IsCancellationRequested && selected == target)
+                {
+                    if (talk != null && !executing && !talk.Busy && !attach.Checked)
+                    {
+                        AdoptTarget(null);
+                        Message("Fenster nicht mehr verfügbar. Das Gespräch läuft weiter.");
+                    }
+                    else { Stop(false); Message("Aufnahme gestoppt. " + ex.Message); }
+                }
             }
             finally { capturing = false; }
         }
@@ -625,7 +691,7 @@ namespace SkyBridge
                     throw new InvalidOperationException("Bitte die Aktion für die aktuelle Fenstergröße neu festlegen.");
                 if ((Stopwatch.GetTimestamp() - frame.Time) / (double)Stopwatch.Frequency > 3 || Now - lastActivity > 60000)
                     throw new InvalidOperationException("Freigabe oder Vorschau ist veraltet.");
-                await new Controller(target, frame.Original, token).Run(command);
+                await new Controller(target, frame.Original, token, speed).Run(command);
                 if (!token.IsCancellationRequested)
                 {
                     lastActivity = Now;
@@ -728,6 +794,8 @@ namespace SkyBridge
             {
                 using (var snapshot = include ? (Bitmap)frame.Image.Clone() : null)
                 {
+                    if (!await CanAsk(token)) return;
+                    token.ThrowIfCancellationRequested();
                     string answer = await Advisor.AskAsync(query.Text, snapshot, token);
                     if (token.IsCancellationRequested) return;
                     result.Text = answer.Replace("\r\n", "\n").Replace("\n", "\r\n");

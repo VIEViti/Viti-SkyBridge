@@ -1,26 +1,41 @@
 # Viti SkyBridge
 
-Ein Windows-Assistent für freie Gespräche auf Deutsch, bestätigte Fenstersteuerung, Live-Vorschau und lokale Texterkennung. GPT antwortet über die Codex-CLI. Eine Aktion gilt jeweils für das ausgewählte Fenster. Eine ganze Anzeige lässt sich nur beobachten.
+Eine verschiebbare, animierte blaue Kugel für Windows. Du kannst ganz normal auf Deutsch sprechen, etwas tippen, dir ein Bedienelement zeigen lassen und eine Aktion im gewünschten Fenster bestätigen. Spracherkennung und Sprachausgabe laufen lokal. Für Antworten und Aktionsvorschläge nutzt SkyBridge die Codex-CLI mit ChatGPT-Anmeldung.
 
-Independent Windows desktop assistant with local German speech recognition, spoken replies, window preview and user-confirmed actions through Codex. No local server, browser extension or separate API key required.
+Independent Windows assistant with offline German speech recognition, spoken replies, visual guidance and confirmed desktop actions through Codex. No local network server or separate API key.
 
-## So funktioniert ein Gespräch
+## Die ersten zwei Minuten
 
-1. **Gespräch → Gespräch starten** wählen. Das Mikrofon ist zunächst aus. Die Schaltfläche startet die lokale Spracherkennung erst nach deiner Auswahl.
-2. Wenn **Hört zu** erscheint, normal sprechen. Es ist kein Aktivierungswort nötig. Etwa „Wie funktioniert eigentlich eine Wärmepumpe?“ und danach „Kannst du mir das mit einem Beispiel erklären?“
-3. Für einen sicheren Versuch „Öffne bitte den Übungsraum“ sagen. Bestätige den Vorschlag oder lehne ihn ab. Dann etwa „Schreib bitte Hallo Sommer in das aktive Textfeld“. „Ja, mach das bitte“ bestätigt den aktuellen Vorschlag.
-4. Zum Erklären eines Fensters dessen Namen auswählen und **Fenster teilen** aktivieren. Dann beispielsweise „Was bedeuten die beiden Schaltflächen da?“ fragen. Pro übertragenem Beitrag geht ein aktuelles Einzelbild dieses Fensters an Codex. Bei einem anderen Fenster oder einem erkannten Titelwechsel wird die Bildfreigabe aufgehoben. Ganze Monitore sind im Gespräch ausgeschlossen.
-5. Mit **Beenden** oder **Strg + Alt + F9** beendest du das Gespräch. **Strg + Alt + F10** sperrt zusätzlich den Neustart.
+1. **Viti SkyBridge** auf dem Desktop starten. Anfangs ist nur die blaue Kugel zu sehen. Mikrofon und Bildfreigabe sind aus. Zum Verschieben ziehen. Nur die Position wird unter `%LOCALAPPDATA%\VitiSkyBridge\position.txt` gespeichert.
+2. Klicke einmal auf die Kugel. SkyBridge wählt ein geeignetes aktives Fenster lokal aus. Wenn die Kugel türkis leuchtet, kannst du losreden. Kein Aktivierungswort. Erkannte Sätze und der kurze Gesprächskontext gehen nach Sprechpausen über dein ChatGPT-Konto an Codex.
+3. Probiere etwa „Öffne den Übungsraum und schreibe dort Hallo Sommer.“ SkyBridge fragt vor jeder vorgeschlagenen Aktion nach. Du kannst zustimmen, ablehnen oder deine Bitte ändern.
+4. Frage beispielsweise „Zeig mir, wo ich den Zähler anklicken kann.“ Wenn ein Bild nötig ist, kann SkyBridge um Erlaubnis für **ein einziges Fensterbild** bitten. Nach deiner Zustimmung kann es die Stelle mit Rahmen, Pfeil oder Hinweis markieren. Die Markierung verschwindet nach kurzer Zeit. Du kannst sie auch per Sprache oder Rechtsklick entfernen.
+5. Ein weiterer Klick beendet die Sitzung. **Strg + Alt + F9** stoppt ebenfalls. **Strg + Alt + F10** sperrt zusätzlich den Neustart. Der erste Klick auf die gesperrte rote Kugel entsperrt nur.
 
-Während des Gesprächs bleiben bis zu vier kurze Beiträge bzw. Statusmeldungen im Arbeitsspeicher. Codex erhält diesen Kontext mit dem nächsten erkannten Satz. SkyBridge führt ein eigenes Gespräch. Es übernimmt keine geöffneten Chats. Bei einem Fensterwechsel oder am Gesprächsende verwirft es den Kontext.
+Die Kugel reagiert beim Zuhören auf den Mikrofonpegel. Beim Nachdenken kreist ein Licht, beim Vorlesen wird sie violett. Grün zeigt den Textmodus an, Gold eine ausstehende Bestätigung. Bei Bildfreigabe leuchtet der Rand heller. Ein Rechtsklick zeigt den aktuellen Status und die Optionen. **SkyBridge beenden** schließt das Programm.
 
-### Was kann SkyBridge am PC tun?
+### Sprache, Text und Unterbrechung
 
-- Es kann Editor, Taschenrechner, Datei-Explorer und den Übungsraum öffnen oder zu einem eindeutig erkannten, bereits geöffneten Fenster wechseln. Wenn Windows ein vorhandenes Fenster wiederverwendet, kann die manuelle Auswahl nötig sein.
-- Ein Vorschlag umfasst maximal fünf Schritte. Unterstützt sind ein gezielter erster Klick mit Bildfreigabe, einzeiliger Text, Scrollen und Navigationstasten. Die App startet keine frei diktierten Programme, übergibt keine Befehlszeile an eine Shell und lässt in Gesprächsvorschlägen kein Enter zu.
-- SkyBridge fragt vor jeder Ausführung nach. Nur eine eindeutige Zustimmung zum aktuellen Vorschlag innerhalb von 45 Sekunden zählt. Bei langen Texten sowie bei Klicks und Texteingaben außerhalb von Übungsraum, Editor oder Rechner ist eine Prüfung und Bestätigung auf dem Bildschirm nötig. **Jetzt ausführen** bestätigt genau den angezeigten Vorschlag. **Verwerfen** verwirft ihn.
-- Andere Personen oder Lautsprecher im Raum können den Assistenten auslösen. Es gibt keine Sprecheridentifikation. Schalte die Bestätigung per Sprache ab, wenn du in einer lauten oder geteilten Umgebung arbeitest. Vorlesen pausiert die Erkennung bis kurz nach dem Ende der Antwort. Währenddessen stehen die Stopptasten zur Verfügung. Lass eine Antwort ausreden, bevor du fortfährst.
-- Whisper arbeitet lokal. Audio wird vorübergehend im Speicher verarbeitet. Die erkannten Sätze einschließlich möglicher Hintergrundsprache werden im aktiven Gespräch nach Sprechpausen über die Codex-Anmeldung übertragen. Die Antwort wird mit einer deutschen Windows-Stimme vorgelesen. **Vorlesen ausschalten** schaltet die Sprachausgabe für dieses Gespräch ab.
+- **Strg + Alt + F8** startet oder beendet das Gespräch, sofern die Kombination frei ist. Ein anderes Kürzel lässt sich per Rechtsklick unter **Anpassen** wählen. Änderungen an Tempo, Farben und persönlichen Hinweisen gelten bis zum Schließen der App. Persönliche Hinweise werden im Arbeitsspeicher gehalten und mit den Gesprächsanfragen an Codex gesendet. Keine Geheimnisse eintragen.
+- **Strg + Alt + D** oder **Tippen** öffnet die Textzeile ohne Mikrofon. Enter sendet, Esc blendet das Feld aus. Dasselbe Kürzel wechselt zurück zum Mikrofon. Der Kontext bleibt erhalten. Bei belegtem Kürzel das Menü verwenden.
+- **Zweimal Esc** innerhalb einer Sekunde beendet eine aktive Sitzung. SkyBridge prüft Esc in kurzen Abständen. Sehr kurze Tastendrücke können entgehen und die Taste erreicht auch die aktive App. Für einen zuverlässigen Stopp die globalen F-Tasten verwenden.
+- Über **Nur Auftrag stoppen** brichst du den aktuellen Schritt ab und lässt die Sitzung offen. Während Codex nachdenkt oder Eingaben laufen, kann neuer Sprechbeginn unterbrechen. Ein neuer Satz kann den bisherigen Auftrag ersetzen. Eingaben, die Windows schon entgegengenommen hat, bleiben bestehen.
+- Bei laufender Sprachausgabe kannst du beispielsweise „Warte kurz“ oder „Stopp“ sagen. Im **Headset**-Modus genügt zum Unterbrechen bereits erkannte Sprache. Überlappende Äußerungen werden zur Sicherheit verworfen. Den neuen Wunsch nach einer kurzen Pause sagen. Raumakustik, andere Stimmen und die Lautstärke der Wiedergabe können die Erkennung beeinträchtigen. Es gibt keine Sprecheridentifikation.
+
+### Arbeit am Bildschirm
+
+- Beim Start werden Fenster lokal erkannt. Eine Aufnahme im Gespräch bezieht sich nur auf das gewählte Fenster. **Aktives Fenster übernehmen** wechselt das Ziel ohne Bildfreigabe. Die erweiterte Ansicht enthält eine Fensterliste, eine Live-Vorschau, lokale OCR, den Übungsraum und die manuelle Steuerung.
+- Die Option **Fensterbild pro Schritt mit Codex teilen** sendet mit jeder folgenden Anfrage einschließlich Folgeschritten ein frisches Bild dieses Fensters. Bei Ziel- oder erkanntem Titelwechsel endet diese Freigabe. Die Einzelbildfreigabe läuft dagegen nach der jeweiligen Anfrage ab. Ein ganzer Monitor bleibt im Gespräch ausgeschlossen.
+- SkyBridge kann Editor, Rechner, Paint, Datei-Explorer und den Übungsraum starten oder zu einem eindeutig erkannten offenen Fenster wechseln. Bei einem wiederverwendeten oder minimierten Fenster kann eine manuelle Auswahl nötig sein. Bei einem mehrteiligen Auftrag kann Codex nach einem bestätigten Schritt einen neuen Vorschlag für dasselbe Ziel machen. Die App prüft zuvor erneut das aktuelle Fenster und lädt bei einem Fensterwechsel kein Bild des neuen Ziels automatisch hoch.
+- Ein Auftrag kann bis zu fünf Vorschlagsrunden auslösen. Jede Runde enthält maximal fünf einfache Eingaben. Zeigen, Klicken, Rechts- und Doppelklick sowie Ziehen benötigen ein aktuelles Bild. Zusätzlich sind einzeiliger Text, Scrollen und Navigationstasten möglich. Die App prüft vor einem Klick einen Bildausschnitt um die Stelle. Beim Ziehen werden Start und Ziel geprüft. Ein übermittelter Tastendruck beweist noch keine Wirkung in der Ziel-App.
+- Freigaben gelten 45 Sekunden. Einfache, vorgelesene Vorschläge lassen sich per Stimme bestätigen. Bei anderen Apps, längeren Texten, Ziehen und bestimmten Klicks ist die sichtbare Prüfung nötig. Per Rechtsklick **Aktion prüfen** auswählen, Inhalt und Ziel prüfen und mit **Jetzt ausführen** bestätigen oder verwerfen. Ein Modellvorschlag ist keine Autorisierung.
+- Das Menü **Anpassen** enthält drei Geschwindigkeiten für Maus und Tastatur und drei Farbschemata für Hinweise. Die Geschwindigkeit des Modells bleibt unverändert.
+
+### Technische Grenzen
+
+SkyBridge ist ein unabhängiges Windows-Projekt. Die CLI bearbeitet einzelne Anfragen mit Text und bei Freigabe einem Standbild. Es gibt keinen durchgehenden Audio- oder Desktop-Videostream zum Modell, keine Ausführung vor dem Ende eines gesprochenen Satzes und keine garantierte Echtzeitreaktion. Das System arbeitet mit dem Windows-Mauszeiger. Es verwendet weder bestehende Chatverläufe noch die interne Laufzeit der ChatGPT-Desktop-App. Fenster und sichtbare Inhalte können falsch erkannt werden. Die App führt keine frei diktierten Shell-Befehle aus und unterstützt in Gesprächsvorschlägen kein Enter.
+
+Im Arbeitsspeicher bleiben bis zu vier kurze Beiträge bzw. Statusmeldungen und das aktuelle Auftragsziel. Beim Wechsel des Fensters wird der Verlauf verworfen. Für die Fortsetzung eines bestätigten Auftrags werden der ursprüngliche Wunsch und der letzte übermittelte Schritt erneut eingesetzt. Beim Sitzungsende verwirft die App diesen Kontext.
 
 ## Installation
 
@@ -44,7 +59,11 @@ Der Installer kompiliert lokal, prüft die Kopie und legt **Viti SkyBridge** auf
 - **GPT** benötigt eine kompatible Codex-CLI und die Anmeldung über ChatGPT. Die App sucht die Windows-Store-Installation von Codex und danach `codex.exe` im PATH. Mit `codex login status` die Anmeldung prüfen. Getestet mit `codex-cli 0.178.0-alpha.5`. Andere Versionen können abweichende Optionen oder Ausgabeformate haben. Falls die Prüfung fehlschlägt, bleiben die lokalen Funktionen verwendbar. [Codex-Anmeldung](https://developers.openai.com/codex/auth/) und [nicht interaktiver Betrieb](https://developers.openai.com/codex/noninteractive/).
 - SkyBridge startet für jede Frage eine einzelne Codex-Anfrage. Sie nutzt das ChatGPT-Kontingent. Verfügbarkeit und Grenzen richten sich nach dem Konto. SkyBridge kauft keine Credits, liest keine Anmeldedateien aus und bietet keinen API-Key-Fallback.
 
+Für die Verbrauchsanzeige liest SkyBridge bei aktivem Gespräch ungefähr jede Minute die von Codex gemeldeten Zeitfenster über [Codex App Server](https://developers.openai.com/codex/app-server/) und lokale Standard-Ein- und Ausgabe. Ab gemeldeten 50 % pro Zeitfenster pausiert die App bis zur bewussten Entscheidung **Weiter** im Kontextmenü und anschließendem Neustart des Gesprächs. Bei gemeldetem Limit oder fehlender Auskunft blockiert sie neue Modellanfragen. Die Anzeige bezieht sich auf das Konto. Durch die Abfrageintervalle kann sich die tatsächliche Nutzung bereits geändert haben. Die App garantiert keine serverseitige Kostenobergrenze und löst keine Guthabenkäufe aus.
+
 ## Manueller Test ohne Gesprächsmodus
+
+Per Rechtsklick auf die Kugel die **Erweiterte Ansicht** öffnen.
 
 1. **Übungsraum** öffnet ein leeres Testfenster und lädt drei harmlose Befehle.
 2. **Text lesen** erkennt lokal die Überschrift mit der Zahl 482. **Auto-OCR** aktualisiert den Text in Intervallen.
@@ -76,19 +95,19 @@ text Hallo SkyBridge
 taste Tab
 ```
 
-- Mausbefehle sind `maus`, `klick`, `doppelklick`, `rechtsklick`, `hoch` und `runter`.
+- Mausbefehle sind `maus`, `klick`, `doppelklick`, `rechtsklick`, `hoch` und `runter`. `ziehen 30 80 220 140` hält die linke Maustaste während einer Bewegung zwischen zwei Punkten desselben Fensters.
 - `taste` unterstützt Tab, Enter, Escape, Links, Rechts, Hoch, Runter, Pos1, Ende, Leertaste, Zurück, Bildauf und Bildab.
 - `text` übermittelt bis zu 1000 Zeichen pro Zeile per Unicode-Eingabe. `warte` akzeptiert 1 bis 10000 ms. Es gibt keinen Shell-Befehl. In einem Terminal könnten Texteingaben trotzdem Befehle auslösen. Keine sensiblen oder privilegierten Ziele verwenden.
 
 ### Optionale Kurzbefehle ohne Codex
 
-„Brücke“ vor Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, Tabulator, Eingabe, Escape, Links oder Rechts sagen. „Stopp“, „Notaus“ und „Brücke Stopp“ lösen den Not-Aus aus. „Brücke Pause“ gibt die Kontrolle zurück. Diese zweite Betriebsart verwendet eine feste lokale Grammatik. Für freie Formulierungen **Gespräch starten** wählen. Das Mikrofon läuft in einem eigenen, an SkyBridge gebundenen Prozess. An das Hauptfenster gehen nur feste Befehle und Statusmeldungen. Beim Stopp schließt die App den zugehörigen Windows-Job. Hintergrundgeräusche und andere Stimmen können zu Fehlentscheidungen führen. Für verlässlichen Abbruch die Tastenkürzel nutzen.
+„Brücke“ vor Live, Lesen, Pause, Klick, Doppelklick, Rechtsklick, Hoch, Runter, Tabulator, Eingabe, Escape, Links oder Rechts sagen. „Stopp“, „Notaus“ und „Brücke Stopp“ lösen den Not-Aus aus. „Brücke Pause“ gibt die Kontrolle zurück. Diese zweite Betriebsart verwendet eine feste lokale Grammatik. Für freie Formulierungen auf die Kugel klicken. Das Mikrofon läuft in einem eigenen, an SkyBridge gebundenen Prozess. In diesem Modus gehen an das Hauptfenster nur feste Befehle und Statusmeldungen. Beim Stopp schließt die App den zugehörigen Windows-Job. Hintergrundgeräusche und andere Stimmen können zu Fehlentscheidungen führen. Für verlässlichen Abbruch die Tastenkürzel nutzen.
 
 ## Datenschutz und Grenzen
 
 - Kein eigener Netzwerkdienst, kein Hintergrunddienst und keine permanente Bild- oder Audioaufzeichnung. Die App startet mit ausgeschaltetem Mikrofon, ohne Livebild und ohne Freigabe. Die Vorschau läuft mit bis zu etwa drei Bildern pro Sekunde, bei ruhigem Bild langsamer. Nur eine Aufnahme und eine OCR-Aufgabe gleichzeitig.
 - Für ein ausgewähltes Fenster wird der Clientbereich über Windows `PrintWindow` erfasst. Verdeckte Fenster können funktionieren. Minimierte, geschützte oder hardwarebeschleunigte Fenster können fehlen oder ein leeres Bild liefern. Bei einer blockierten Windows-Aufnahme wird ihr verspätetes Ergebnis nach Abbruch verworfen. Die Option **Anzeige** zeigt den sichtbaren Monitor einschließlich anderer Anwendungen. Vertrauliche Inhalte vor einer Freigabe ausblenden.
-- GPT ist optional. Ein ausgewähltes Einzelbild liegt für die Übergabe an Codex kurz als automatisch zu löschende PNG im Benutzer-Temp-Verzeichnis. Die CLI läuft mit `--ephemeral`, `--ignore-user-config`, schreibgeschützter Sandbox und eingeschränkten Werkzeugen. Codex und der Dienst haben eigene Protokollierungs- und Aufbewahrungsregeln. Bereits gesendete Inhalte können serverseitig verarbeitet werden.
+- GPT ist optional. Ein ausgewähltes Einzelbild liegt für die Übergabe an Codex kurz als automatisch zu löschende PNG im Benutzer-Temp-Verzeichnis. Der Modellaufruf läuft mit `--ephemeral`, `--ignore-user-config`, schreibgeschützter Sandbox und eingeschränkten Werkzeugen. Codex und der Dienst haben eigene Protokollierungs- und Aufbewahrungsregeln. Bereits gesendete Inhalte können serverseitig verarbeitet werden.
 - Die eigenständige App benutzt öffentliche Windows-Schnittstellen und die offizielle Codex-CLI. Die internen Computer-Use-Komponenten des Codex-Hosts werden nicht kopiert, es gibt keinen Zugang zu privaten Helferprotokollen. Node.js und ein MCP-Server sind zum Start nicht nötig.
 - Die App kann Windows-Fokus- und Berechtigungsgrenzen nicht aufheben. Keine erhöhten Fenster, Anmeldedialoge, Zahlungen, fremde Desktops oder unbeaufsichtigten Abläufe verwenden. Bei dynamischen Oberflächen kann sich das Ziel eines Klicks ändern. Jede Aktion vorher kontrollieren.
 
@@ -105,8 +124,11 @@ Eine laufende SkyBridge-Instanz vorher schließen, damit beide Tastenkürzel fre
 Der vollständige Sprachtest setzt eine installierte Sprachumgebung voraus. Er erzeugt künstliche deutsche Testsätze, transkribiert sie mit Whisper und sendet ausschließlich synthetische Testinhalte an Codex. Er prüft die Freigabe am Übungsfenster und die Sprachsynthese in einem Speicherpuffer. Der Test benötigt ChatGPT-Kontingent. Die Testdateien mit synthetischer Sprache werden nach der Verarbeitung entfernt.
 
 ```powershell
-.\build\Checks.exe --conversation --online --microphone
+.\build\Checks.exe --sphere --conversation --online --microphone
+& "$env:LOCALAPPDATA\VitiSkyBridge\speech\venv\Scripts\python.exe" -I -B tests\test_playback.py -v
 ```
+
+Mit `--sphere --sphere-only` laufen nur die lokalen Richtlinien- und Oberflächentests einschließlich Doppelt-Esc, Texteingabe und durchklickbarer Markierungen. Zusammen mit `--microphone` werden die Kugel im Testfenster per Maus bedient und die Sprach- und Textmodi umgeschaltet. Der echte Mikrofoneingang wird im Test nicht an Codex übermittelt. Die separaten Python-Tests prüfen die Unterbrechung der Wiedergabe mit synthetischen Signalen.
 
 Für den lokalen Test der freien Erkennung ohne Netzwerk und ohne Tastatursteuerung genügt `.\build\Checks.exe --conversation --no-input`.
 
